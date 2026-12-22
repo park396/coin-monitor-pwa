@@ -7,7 +7,7 @@ const DEFAULT_SETTINGS = {
   rsi_period: 14,
   buy_limit: 30,
   sell_limit: 70,
-  scan_interval: 600
+  scan_interval: 300
 };
 
 let settings = loadSettings();
@@ -33,7 +33,7 @@ function reserveRequest(signal) {
 
     const wait = Math.max(
       0,
-      1000 - (Date.now() - lastRequest)
+      11000 - (Date.now() - lastRequest)
     );
 
     if (wait > 0) {
