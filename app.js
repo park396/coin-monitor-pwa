@@ -170,7 +170,7 @@ async function apiGet(path, params = {}, signal) {
         }
 
         await new Promise(r =>
-          setTimeout(r, Math.min(1000 * (attempt + 1), 3000))
+          setTimeout(r, Math.min(5000 * (attempt + 1))
         );
 
         continue;
@@ -370,7 +370,7 @@ async function runScan() {
 
     await Promise.all(
       Array.from(
-        { length: 4 },
+        { length: 1 },
         () => worker()
       )
     );
