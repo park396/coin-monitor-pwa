@@ -152,6 +152,7 @@ async function apiGet(path, params = {}, signal) {
   const url = `${API}${path}?${query}`;
 
   for (let attempt = 0; attempt < 3; attempt++) {
+
     if (signal?.aborted) {
       throw new DOMException("조회 중지", "AbortError");
     }
@@ -161,21 +162,30 @@ async function apiGet(path, params = {}, signal) {
     try {
       const response = await fetch(url, {
         signal,
-        headers: { "Accept": "application/json" }
+        headers: {
+          "Accept": "application/json"
+        }
       });
 
+      // 요청 제한 또는 서버 오류
       if (response.status === 429 || response.status >= 500) {
+
         if (attempt === 2) {
           throw new Error(`API 오류 ${response.status}`);
         }
 
-        await new Promise(r =>
-          setTimeout(r, Math.min(5000 * (attempt + 1))
+        const waitTime = response.status === 429
+          ? 5000 * (attempt + 1)
+          : 2000 * (attempt + 1);
+
+        await new Promise(resolve =>
+          setTimeout(resolve, waitTime)
         );
 
         continue;
       }
 
+      // 기타 API 오류
       if (!response.ok) {
         throw new Error(`API 오류 ${response.status}`);
       }
@@ -183,11 +193,17 @@ async function apiGet(path, params = {}, signal) {
       return await response.json();
 
     } catch (error) {
-      if (error.name === "AbortError") throw error;
-      if (attempt === 2) throw error;
 
-      await new Promise(r =>
-        setTimeout(r, 1000 * (attempt + 1))
+      if (error.name === "AbortError") {
+        throw error;
+      }
+
+      if (attempt === 2) {
+        throw error;
+      }
+
+      await new Promise(resolve =>
+        setTimeout(resolve, 2000 * (attempt + 1))
       );
     }
   }
