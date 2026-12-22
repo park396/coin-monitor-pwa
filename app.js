@@ -7,7 +7,7 @@ const DEFAULT_SETTINGS = {
   rsi_period: 14,
   buy_limit: 30,
   sell_limit: 70,
-  scan_interval: 300
+  scan_interval: 600
 };
 
 let settings = loadSettings();
@@ -33,7 +33,7 @@ function reserveRequest(signal) {
 
     const wait = Math.max(
       0,
-      350 - (Date.now() - lastRequest)
+      1000 - (Date.now() - lastRequest)
     );
 
     if (wait > 0) {
@@ -175,8 +175,8 @@ async function apiGet(path, params = {}, signal) {
         }
 
         const waitTime = response.status === 429
-          ? 5000 * (attempt + 1)
-          : 2000 * (attempt + 1);
+          ? 15000 * (attempt + 1)
+          : 3000 * (attempt + 1);
 
         await new Promise(resolve =>
           setTimeout(resolve, waitTime)
