@@ -23,7 +23,9 @@ let timer = null;
 let lastRequest = 0;
 
 
+
 let requestQueue = Promise.resolve();
+let lastRequest = 0;
 
 function reserveRequest(signal) {
   const slot = requestQueue.then(async () => {
@@ -33,7 +35,7 @@ function reserveRequest(signal) {
 
     const wait = Math.max(
       0,
-      11000 - (Date.now() - lastRequest)
+      1100 - (Date.now() - lastRequest)
     );
 
     if (wait > 0) {
@@ -147,12 +149,12 @@ function calculateRSI(closes, period) {
 }
 
 // 업비트 API 요청 간격 및 재시도 관리
+
 async function apiGet(path, params = {}, signal) {
   const query = new URLSearchParams(params);
   const url = `${API}${path}?${query}`;
 
   for (let attempt = 0; attempt < 3; attempt++) {
-
     if (signal?.aborted) {
       throw new DOMException("조회 중지", "AbortError");
     }
@@ -167,25 +169,20 @@ async function apiGet(path, params = {}, signal) {
         }
       });
 
-      // 요청 제한 또는 서버 오류
       if (response.status === 429 || response.status >= 500) {
-
         if (attempt === 2) {
           throw new Error(`API 오류 ${response.status}`);
         }
 
-        const waitTime = response.status === 429
-          ? 15000 * (attempt + 1)
-          : 3000 * (attempt + 1);
+        const retryWait = 10000 * (attempt + 1);
 
         await new Promise(resolve =>
-          setTimeout(resolve, waitTime)
+          setTimeout(resolve, retryWait)
         );
 
         continue;
       }
 
-      // 기타 API 오류
       if (!response.ok) {
         throw new Error(`API 오류 ${response.status}`);
       }
@@ -193,23 +190,18 @@ async function apiGet(path, params = {}, signal) {
       return await response.json();
 
     } catch (error) {
-
-      if (error.name === "AbortError") {
-        throw error;
-      }
-
-      if (attempt === 2) {
-        throw error;
-      }
+      if (error.name === "AbortError") throw error;
+      if (attempt === 2) throw error;
 
       await new Promise(resolve =>
-        setTimeout(resolve, 2000 * (attempt + 1))
+        setTimeout(resolve, 5000 * (attempt + 1))
       );
     }
   }
 
   throw new Error("API 요청 실패");
 }
+
 
 async function getMarkets(signal) {
   const data = await apiGet(
