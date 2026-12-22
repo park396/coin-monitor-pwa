@@ -20,12 +20,9 @@ let currentFilter = "all";
 let isScanning = false;
 let scanController = null;
 let timer = null;
-let lastRequest = 0;
-
-
-
 let requestQueue = Promise.resolve();
 let lastRequest = 0;
+
 
 function reserveRequest(signal) {
   const slot = requestQueue.then(async () => {
