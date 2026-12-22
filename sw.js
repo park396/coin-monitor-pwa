@@ -1,7 +1,7 @@
 
 "use strict";
 
-const CACHE_NAME = "coin-monitor-v21";
+const CACHE_NAME = "coin-monitor-v22";
 
 const APP_FILES = [
   "./",

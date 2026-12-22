@@ -7,60 +7,39 @@ const DEFAULT_SETTINGS = {
   rsi_period: 14,
   buy_limit: 30,
   sell_limit: 70,
-  scan_interval: 300
+  scan_interval: 12
 };
 
+const REFRESH_INTERVAL = 12000;
+const CANDLE_REFRESH_INTERVAL = 60 * 60 * 1000;
+const REQUEST_INTERVAL = 1100;
+const BATCH_SIZE = 100;
+
 let settings = loadSettings();
-let coins = [];
+let coins = loadCoins();
+
 let favorites = new Set(
   JSON.parse(localStorage.getItem("favorites") || "[]")
 );
+
+let candleCache = new Map();
 
 let currentFilter = "all";
 let isScanning = false;
 let scanController = null;
 let timer = null;
-let requestQueue = Promise.resolve();
+
 let lastRequest = 0;
-
-
-function reserveRequest(signal) {
-  const slot = requestQueue.then(async () => {
-    if (signal?.aborted) {
-      throw new DOMException("조회 중지", "AbortError");
-    }
-
-    const wait = Math.max(
-      0,
-      1100 - (Date.now() - lastRequest)
-    );
-
-    if (wait > 0) {
-      await new Promise((resolve, reject) => {
-        const id = setTimeout(resolve, wait);
-
-        signal?.addEventListener("abort", () => {
-          clearTimeout(id);
-          reject(new DOMException("조회 중지", "AbortError"));
-        }, { once: true });
-      });
-    }
-
-    if (signal?.aborted) {
-      throw new DOMException("조회 중지", "AbortError");
-    }
-
-    lastRequest = Date.now();
-  });
-
-  requestQueue = slot.catch(() => {});
-  return slot;
-}
-
+let requestQueue = Promise.resolve();
 
 let scanErrors = 0;
+let manualStop = false;
 
 const $ = id => document.getElementById(id);
+
+// ==============================
+// 데이터 저장
+// ==============================
 
 function loadSettings() {
   try {
@@ -77,6 +56,33 @@ function saveLocalSettings() {
   localStorage.setItem("settings", JSON.stringify(settings));
 }
 
+function loadCoins() {
+  try {
+    const data = JSON.parse(
+      localStorage.getItem("lastCoins") || "[]"
+    );
+
+    return Array.isArray(data) ? data : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveCoins() {
+  try {
+    localStorage.setItem(
+      "lastCoins",
+      JSON.stringify(coins)
+    );
+  } catch (error) {
+    console.error("시세 저장 실패", error);
+  }
+}
+
+// ==============================
+// 공통 함수
+// ==============================
+
 function number(value, fallback = 0) {
   const n = Number(value);
   return Number.isFinite(n) ? n : fallback;
@@ -88,29 +94,207 @@ function money(value) {
   });
 }
 
-function getSignal(item) {
-  const signals = [];
-
-  if (item.live !== null && item.live !== undefined) {
-    if (item.live <= settings.buy_limit) {
-      signals.push("매수(실시간)");
-    } else if (item.live >= settings.sell_limit) {
-      signals.push("매도(실시간)");
+function sleep(ms, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException("조회 중지", "AbortError"));
+      return;
     }
-  }
 
-  if (item.closed !== null && item.closed !== undefined) {
-    if (item.closed <= settings.buy_limit) {
-      signals.push("매수(확정)");
-    } else if (item.closed >= settings.sell_limit) {
-      signals.push("매도(확정)");
+    const id = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+
+    function onAbort() {
+      clearTimeout(id);
+      reject(new DOMException("조회 중지", "AbortError"));
     }
-  }
 
-  return signals.length ? signals.join(" / ") : "대기";
+    signal?.addEventListener("abort", onAbort, {
+      once: true
+    });
+  });
 }
 
-// 기존 Python 프로그램의 Wilder 방식 RSI 계산
+// ==============================
+// API 요청 순서 관리
+// ==============================
+
+function reserveRequest(signal) {
+  const slot = requestQueue.then(async () => {
+    while (true) {
+      if (signal?.aborted) {
+        throw new DOMException("조회 중지", "AbortError");
+      }
+
+      const wait = Math.max(
+        0,
+        REQUEST_INTERVAL - (Date.now() - lastRequest)
+      );
+
+      if (wait <= 0) break;
+
+      await sleep(wait, signal);
+    }
+
+    if (signal?.aborted) {
+      throw new DOMException("조회 중지", "AbortError");
+    }
+
+    lastRequest = Date.now();
+  });
+
+  requestQueue = slot.catch(() => {});
+
+  return slot;
+}
+
+// ==============================
+// API 요청 및 재시도
+// ==============================
+
+async function apiGet(path, params = {}, signal) {
+  const query = new URLSearchParams(params);
+  const url = `${API}${path}?${query}`;
+
+  const maxAttempts = 5;
+
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    if (signal?.aborted) {
+      throw new DOMException("조회 중지", "AbortError");
+    }
+
+    await reserveRequest(signal);
+
+    try {
+      const response = await fetch(url, {
+        signal,
+        headers: {
+          Accept: "application/json"
+        }
+      });
+
+      if (response.status === 429) {
+        if (attempt === maxAttempts - 1) {
+          throw new Error("API 요청 제한 초과");
+        }
+
+        const retryWait = Math.min(
+          60000,
+          10000 * (attempt + 1)
+        );
+
+        $("scanStatus").textContent =
+          `429 요청 제한 · ${retryWait / 1000}초 대기`;
+
+        await sleep(retryWait, signal);
+        continue;
+      }
+
+      if (response.status >= 500) {
+        if (attempt === maxAttempts - 1) {
+          throw new Error(`서버 오류 ${response.status}`);
+        }
+
+        await sleep(5000 * (attempt + 1), signal);
+        continue;
+      }
+
+      if (!response.ok) {
+        throw new Error(`API 오류 ${response.status}`);
+      }
+
+      return await response.json();
+
+    } catch (error) {
+      if (error.name === "AbortError") throw error;
+
+      if (attempt === maxAttempts - 1) throw error;
+
+      await sleep(3000 * (attempt + 1), signal);
+    }
+  }
+
+  throw new Error("API 요청 실패");
+}
+
+// ==============================
+// 마켓 조회
+// ==============================
+
+async function getMarkets(signal) {
+  const data = await apiGet(
+    "/market/all",
+    { isDetails: "false" },
+    signal
+  );
+
+  if (!Array.isArray(data)) {
+    throw new Error("마켓 응답 오류");
+  }
+
+  return data.filter(item =>
+    item.market && item.market.startsWith("KRW-")
+  );
+}
+
+// ==============================
+// 100개씩 시세 조회
+// ==============================
+
+async function getTickers(markets, signal) {
+  const result = {};
+
+  for (let i = 0; i < markets.length; i += BATCH_SIZE) {
+    if (signal.aborted) {
+      throw new DOMException("조회 중지", "AbortError");
+    }
+
+    const batch = markets.slice(i, i + BATCH_SIZE);
+
+    $("scanStatus").textContent =
+      `시세 조회 ${Math.min(i + BATCH_SIZE, markets.length)} / ${markets.length}`;
+
+    const data = await apiGet(
+      "/ticker",
+      {
+        markets: batch.map(item => item.market).join(",")
+      },
+      signal
+    );
+
+    if (!Array.isArray(data)) {
+      throw new Error("시세 응답 오류");
+    }
+
+    for (const item of data) {
+      result[item.market] = item;
+    }
+  }
+
+  return result;
+}
+
+// ==============================
+// 일봉 데이터 조회
+// ==============================
+
+async function getCandles(market, signal) {
+  return await apiGet(
+    "/candles/days",
+    {
+      market,
+      count: 200
+    },
+    signal
+  );
+}
+
+// ==============================
+// Wilder RSI 계산
+// ==============================
+
 function calculateRSI(closes, period) {
   if (closes.length < period + 1) return null;
 
@@ -142,121 +326,50 @@ function calculateRSI(closes, period) {
   }
 
   const rs = avgGain / avgLoss;
+
   return 100 - (100 / (1 + rs));
 }
 
-// 업비트 API 요청 간격 및 재시도 관리
+// ==============================
+// 매수 / 매도 신호
+// ==============================
 
-async function apiGet(path, params = {}, signal) {
-  const query = new URLSearchParams(params);
-  const url = `${API}${path}?${query}`;
+function getSignal(item) {
+  const signals = [];
 
-  for (let attempt = 0; attempt < 3; attempt++) {
-    if (signal?.aborted) {
-      throw new DOMException("조회 중지", "AbortError");
-    }
-
-    await reserveRequest(signal);
-
-    try {
-      const response = await fetch(url, {
-        signal,
-        headers: {
-          "Accept": "application/json"
-        }
-      });
-
-      if (response.status === 429 || response.status >= 500) {
-        if (attempt === 2) {
-          throw new Error(`API 오류 ${response.status}`);
-        }
-
-        const retryWait = 10000 * (attempt + 1);
-
-        await new Promise(resolve =>
-          setTimeout(resolve, retryWait)
-        );
-
-        continue;
-      }
-
-      if (!response.ok) {
-        throw new Error(`API 오류 ${response.status}`);
-      }
-
-      return await response.json();
-
-    } catch (error) {
-      if (error.name === "AbortError") throw error;
-      if (attempt === 2) throw error;
-
-      await new Promise(resolve =>
-        setTimeout(resolve, 5000 * (attempt + 1))
-      );
+  if (item.live !== null && item.live !== undefined) {
+    if (item.live <= settings.buy_limit) {
+      signals.push("매수(실시간)");
+    } else if (item.live >= settings.sell_limit) {
+      signals.push("매도(실시간)");
     }
   }
 
-  throw new Error("API 요청 실패");
-}
-
-
-async function getMarkets(signal) {
-  const data = await apiGet(
-    "/market/all",
-    { isDetails: "false" },
-    signal
-  );
-
-  if (!Array.isArray(data)) {
-    throw new Error("마켓 응답 오류");
-  }
-
-  return data.filter(x =>
-    x.market && x.market.startsWith("KRW-")
-  );
-}
-
-async function getTickers(markets, signal) {
-  const result = {};
-
-  for (let i = 0; i < markets.length; i += 100) {
-    const batch = markets.slice(i, i + 100);
-
-    const data = await apiGet(
-      "/ticker",
-      { markets: batch.map(x => x.market).join(",") },
-      signal
-    );
-
-    for (const item of data) {
-      result[item.market] = item;
+  if (item.closed !== null && item.closed !== undefined) {
+    if (item.closed <= settings.buy_limit) {
+      signals.push("매수(확정)");
+    } else if (item.closed >= settings.sell_limit) {
+      signals.push("매도(확정)");
     }
   }
 
-  return result;
+  return signals.length ? signals.join(" / ") : "대기";
 }
 
-async function getCandles(market, signal) {
-  return await apiGet(
-    "/candles/days",
-    { market, count: 200 },
-    signal
-  );
-}
+// ==============================
+// 코인 분석
+// ==============================
 
 function analyzeCoin(market, ticker, candles) {
   if (!Array.isArray(candles)) return null;
 
-  // 업비트 일봉 데이터는 최신순으로 제공됨
   const ordered = [...candles].reverse();
 
   if (ordered.length < settings.rsi_period + 2) {
     return null;
   }
 
-  const closes = ordered.map(x =>
-    number(x.trade_price)
-  );
+  const closes = ordered.map(x => number(x.trade_price));
 
   if (closes.some(x => x <= 0)) return null;
 
@@ -265,8 +378,8 @@ function analyzeCoin(market, ticker, candles) {
     closes[closes.length - 1]
   );
 
-  // 실시간 RSI: 진행 중인 당일 종가를 현재가로 교체
   const liveCloses = [...closes];
+
   liveCloses[liveCloses.length - 1] = currentPrice;
 
   const live = calculateRSI(
@@ -274,7 +387,6 @@ function analyzeCoin(market, ticker, candles) {
     settings.rsi_period
   );
 
-  // 확정 RSI: 진행 중인 당일 봉 제외
   const closed = calculateRSI(
     closes.slice(0, -1),
     settings.rsi_period
@@ -299,6 +411,10 @@ function analyzeCoin(market, ticker, candles) {
   return item;
 }
 
+// ==============================
+// 진행 상태 표시
+// ==============================
+
 function updateProgress(current, total) {
   $("progressBar").style.width =
     `${total ? current / total * 100 : 0}%`;
@@ -307,11 +423,33 @@ function updateProgress(current, total) {
     `분석 중 ${current} / ${total}`;
 }
 
+// ==============================
+// 자동 갱신 예약
+// ==============================
+
+function scheduleNextScan(delay = REFRESH_INTERVAL) {
+  if (timer) {
+    clearTimeout(timer);
+    timer = null;
+  }
+
+  if (!document.hidden && !manualStop) {
+    timer = setTimeout(runScan, delay);
+  }
+}
+
+// ==============================
+// 전체 조회
+// ==============================
+
 async function runScan() {
-  if (isScanning) return;
+  if (isScanning || document.hidden || manualStop) {
+    return;
+  }
 
   isScanning = true;
   scanErrors = 0;
+
   scanController = new AbortController();
 
   const signal = scanController.signal;
@@ -322,88 +460,138 @@ async function runScan() {
   $("connection").className = "status offline";
 
   try {
+    // 1. 전체 마켓 조회
     const markets = await getMarkets(signal);
+
+    // 2. 100개씩 시세 조회
     const tickers = await getTickers(markets, signal);
 
+    // 기존 정상 데이터 유지
     const resultMap = new Map(
       coins.map(item => [item.market, item])
     );
 
-    let nextIndex = 0;
     let completed = 0;
 
-    // 요청 제한을 고려한 최대 4개 작업자
-    async function worker() {
-      while (nextIndex < markets.length) {
-        if (signal.aborted) return;
+    // 3. RSI 분석
+    for (const market of markets) {
+      if (signal.aborted) break;
 
-        const index = nextIndex++;
-        const market = markets[index];
+      const ticker = tickers[market.market];
 
-        try {
-          const candles = await getCandles(
-            market.market,
-            signal
-          );
+      if (!ticker) {
+        scanErrors++;
+        completed++;
+        updateProgress(completed, markets.length);
+        continue;
+      }
 
-          const item = analyzeCoin(
-            market,
-            tickers[market.market] || {},
-            candles
-          );
+      try {
+        let candles;
 
-          if (item) {
-            resultMap.set(item.market, item);
-          } else {
+        const cached = candleCache.get(market.market);
+
+        const shouldRefresh =
+          !cached ||
+          Date.now() - cached.updatedAt >
+          CANDLE_REFRESH_INTERVAL;
+
+        if (shouldRefresh) {
+          try {
+            const newCandles = await getCandles(
+              market.market,
+              signal
+            );
+
+            if (
+              Array.isArray(newCandles) &&
+              newCandles.length > 0
+            ) {
+              candleCache.set(market.market, {
+                data: newCandles,
+                updatedAt: Date.now()
+              });
+            }
+
+          } catch (error) {
+            if (error.name === "AbortError") throw error;
+
             scanErrors++;
-          }
 
-        } catch (error) {
-          if (error.name === "AbortError") return;
+            console.error(
+              market.market,
+              "일봉 갱신 실패:",
+              error.message
+            );
+          }
+        }
+
+        const latestCache = candleCache.get(market.market);
+
+        candles = latestCache?.data;
+
+        if (!candles) {
+          completed++;
+          updateProgress(completed, markets.length);
+          continue;
+        }
+
+        const item = analyzeCoin(
+          market,
+          ticker,
+          candles
+        );
+
+        if (item) {
+          resultMap.set(item.market, item);
+        } else {
           scanErrors++;
         }
 
-        completed++;
-        updateProgress(completed, markets.length);
+      } catch (error) {
+        if (error.name === "AbortError") break;
 
-        if (completed % 5 === 0) {
-          coins = [...resultMap.values()];
-          render();
-        }
+        scanErrors++;
+        console.error(market.market, error);
+      }
+
+      completed++;
+
+      updateProgress(completed, markets.length);
+
+      if (completed % 5 === 0) {
+        coins = [...resultMap.values()];
+        saveCoins();
+        render();
       }
     }
 
-    await Promise.all(
-      Array.from(
-        { length: 1 },
-        () => worker()
-      )
-    );
-
     if (signal.aborted) return;
 
+    // 최종 정상 데이터 반영
     coins = [...resultMap.values()];
 
+    saveCoins();
     render();
 
     $("connection").textContent = "ONLINE";
     $("connection").className = "status online";
 
-    const now = new Date();
-
     $("lastUpdated").textContent =
-      `최근 조회: ${now.toLocaleTimeString("ko-KR")} · 실패 ${scanErrors}건`;
+      `최근 조회: ${new Date().toLocaleTimeString("ko-KR")} · 실패 ${scanErrors}건`;
 
     $("scanStatus").textContent =
-      `조회 완료 · ${coins.length}종목`;
+      `조회 완료 · ${coins.length}종목 · ${scanErrors}건 실패`;
 
   } catch (error) {
     if (error.name !== "AbortError") {
       $("scanStatus").textContent =
-        `조회 오류: ${error.message}`;
+        "조회 오류 · 마지막 정상 데이터 유지";
 
       $("connection").textContent = "ERROR";
       $("connection").className = "status offline";
+
+      console.error(error);
     }
 
   } finally {
@@ -412,18 +600,21 @@ async function runScan() {
 
     $("scanButton").textContent = "조회 시작";
 
-    if (timer) clearTimeout(timer);
-
-    if (!document.hidden) {
-      timer = setTimeout(
-        runScan,
-        settings.scan_interval * 1000
-      );
+    if (!manualStop && !document.hidden) {
+      scheduleNextScan(REFRESH_INTERVAL);
     }
   }
 }
 
-function stopScan() {
+// ==============================
+// 조회 중지
+// ==============================
+
+function stopScan(manual = true) {
+  if (manual) {
+    manualStop = true;
+  }
+
   if (scanController) {
     scanController.abort();
   }
@@ -434,7 +625,12 @@ function stopScan() {
   }
 
   $("scanStatus").textContent = "조회 중지";
+  $("scanButton").textContent = "조회 시작";
 }
+
+// ==============================
+// 화면 출력
+// ==============================
 
 function render() {
   const keyword = $("searchInput").value
@@ -483,12 +679,15 @@ function render() {
   $("sellCount").textContent = sellCount;
 
   const list = $("coinList");
+
   list.replaceChildren();
 
   if (!filtered.length) {
     const empty = document.createElement("div");
+
     empty.className = "empty";
     empty.textContent = "표시할 종목이 없습니다.";
+
     list.appendChild(empty);
     return;
   }
@@ -497,29 +696,40 @@ function render() {
 
   for (const item of filtered) {
     const card = document.createElement("article");
+
     card.className = "coin-card";
 
     const left = document.createElement("div");
 
     const title = document.createElement("div");
+
     title.className = "coin-title";
 
     const fav = document.createElement("button");
+
     fav.className = "favorite";
-    fav.textContent = favorites.has(item.market) ? "★" : "☆";
-    fav.setAttribute("aria-label", "즐겨찾기 변경");
+
+    fav.textContent =
+      favorites.has(item.market) ? "★" : "☆";
+
+    fav.setAttribute(
+      "aria-label",
+      "즐겨찾기 변경"
+    );
 
     fav.addEventListener("click", () => {
       toggleFavorite(item.market);
     });
 
     const name = document.createElement("span");
+
     name.className = "coin-name";
     name.textContent = item.name;
 
     title.append(fav, name);
 
     const code = document.createElement("div");
+
     code.className = "coin-code";
     code.textContent = item.market;
 
@@ -528,11 +738,14 @@ function render() {
     const middle = document.createElement("div");
 
     const price = document.createElement("div");
+
     price.className = "coin-price";
     price.textContent = money(item.price);
 
     const change = document.createElement("div");
-    change.className = "coin-change " +
+
+    change.className =
+      "coin-change " +
       (item.changeRate >= 0 ? "positive" : "negative");
 
     change.textContent =
@@ -543,25 +756,35 @@ function render() {
     const right = document.createElement("div");
 
     const rsi = document.createElement("div");
+
     rsi.className = "coin-rsi";
     rsi.textContent = `RSI ${item.live.toFixed(2)}`;
 
     const signal = document.createElement("span");
 
-    signal.className = "signal " +
-      (item.signal.includes("매수") ? "buy" :
-       item.signal.includes("매도") ? "sell" : "wait");
+    signal.className =
+      "signal " +
+      (item.signal.includes("매수")
+        ? "buy"
+        : item.signal.includes("매도")
+          ? "sell"
+          : "wait");
 
     signal.textContent = item.signal;
 
     right.append(rsi, signal);
 
     card.append(left, middle, right);
+
     fragment.appendChild(card);
   }
 
   list.appendChild(fragment);
 }
+
+// ==============================
+// 즐겨찾기
+// ==============================
 
 function toggleFavorite(market) {
   if (favorites.has(market)) {
@@ -577,6 +800,10 @@ function toggleFavorite(market) {
 
   render();
 }
+
+// ==============================
+// 환경설정 저장
+// ==============================
 
 function applySettings() {
   const next = {
@@ -616,31 +843,38 @@ function applySettings() {
 
   if (
     !Number.isInteger(next.scan_interval) ||
-    next.scan_interval < 60 ||
+    next.scan_interval < 10 ||
     next.scan_interval > 3600
   ) {
-    alert("조회 간격은 60~3600초 사이여야 합니다.");
+    alert("조회 간격은 10~3600초 사이여야 합니다.");
     return;
   }
 
   settings = next;
+
   saveLocalSettings();
 
-  // 기준 변경 후 신호 재계산
   for (const item of coins) {
     item.signal = getSignal(item);
   }
 
+  saveCoins();
   render();
+
   alert("환경설정이 저장되었습니다.");
 
-  if (timer) clearTimeout(timer);
-  if (isScanning) stopScan();
+  manualStop = false;
 
-  if (!document.hidden) {
-    timer = setTimeout(runScan, 1000);
+  if (isScanning) {
+    stopScan(false);
   }
+
+  scheduleNextScan(1000);
 }
+
+// ==============================
+// 환경설정 화면
+// ==============================
 
 function loadSettingsUI() {
   $("rsiPeriod").value = settings.rsi_period;
@@ -649,10 +883,15 @@ function loadSettingsUI() {
   $("scanInterval").value = settings.scan_interval;
 }
 
+// ==============================
+// 이벤트 등록
+// ==============================
+
 $("scanButton").addEventListener("click", () => {
   if (isScanning) {
-    stopScan();
+    stopScan(true);
   } else {
+    manualStop = false;
     runScan();
   }
 });
@@ -672,23 +911,39 @@ document.querySelectorAll(".filter").forEach(button => {
       .forEach(x => x.classList.remove("active"));
 
     button.classList.add("active");
+
     render();
   });
 });
 
-// 브라우저가 백그라운드로 이동하면 요청 중단
+// ==============================
+// 백그라운드 조회 중지
+// ==============================
+
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
-    stopScan();
+    stopScan(false);
+  } else if (!manualStop) {
+    scheduleNextScan(1000);
   }
 });
 
-loadSettingsUI();
+// ==============================
+// 초기 실행
+// ==============================
 
-// PWA 서비스 워커 등록
+loadSettingsUI();
+render();
+
+// ==============================
+// PWA 서비스 워커
+// ==============================
+
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
     navigator.serviceWorker.register("./sw.js")
-      .catch(error => console.error("SW 등록 실패", error));
+      .catch(error =>
+        console.error("SW 등록 실패", error)
+      );
   });
 }
