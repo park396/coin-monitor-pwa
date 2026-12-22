@@ -1,0 +1,340 @@
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: #F1F5F9;
+  color: #1E293B;
+  font-family: -apple-system, BlinkMacSystemFont,
+    "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+}
+
+.header {
+  background: #172536;
+  color: white;
+  padding: 20px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  position: sticky;
+  top: 0;
+  z-index: 10;
+}
+
+.header h1 {
+  font-size: 19px;
+  margin: 0 0 4px;
+  letter-spacing: 1px;
+}
+
+.header small {
+  color: #AABBCD;
+  font-size: 10px;
+}
+
+.status {
+  font-size: 11px;
+  font-weight: bold;
+  padding: 7px 10px;
+  border-radius: 20px;
+}
+
+.online {
+  background: #14532D;
+  color: #86EFAC;
+}
+
+.offline {
+  background: #7F1D1D;
+  color: #FECACA;
+}
+
+main {
+  max-width: 700px;
+  margin: auto;
+  padding: 12px;
+}
+
+.dashboard {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 9px;
+}
+
+.stat {
+  background: white;
+  padding: 14px 10px;
+  border-radius: 12px;
+  box-shadow: 0 2px 8px #00000008;
+}
+
+.stat small {
+  display: block;
+  color: #64748B;
+  font-size: 11px;
+}
+
+.stat strong {
+  display: block;
+  margin-top: 7px;
+  font-size: 23px;
+}
+
+.buy-text {
+  color: #16A34A;
+}
+
+.sell-text {
+  color: #DC2626;
+}
+
+.control-panel,
+.search-panel,
+.settings-panel {
+  background: white;
+  border-radius: 12px;
+  padding: 15px;
+  margin-top: 12px;
+}
+
+.control-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: bold;
+}
+
+button {
+  border: 0;
+  border-radius: 8px;
+  padding: 10px 14px;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+#scanButton {
+  background: #2563EB;
+  color: white;
+}
+
+#scanButton:disabled {
+  background: #94A3B8;
+}
+
+.progress-track {
+  height: 6px;
+  background: #E2E8F0;
+  border-radius: 10px;
+  margin: 13px 0 8px;
+  overflow: hidden;
+}
+
+#progressBar {
+  height: 100%;
+  width: 0;
+  background: #2563EB;
+  transition: width .2s;
+}
+
+#lastUpdated {
+  color: #64748B;
+  font-size: 11px;
+}
+
+#searchInput {
+  width: 100%;
+  padding: 13px;
+  border: 1px solid #CBD5E1;
+  border-radius: 9px;
+  font-size: 14px;
+}
+
+.filter-row {
+  display: flex;
+  gap: 7px;
+  margin-top: 12px;
+  overflow-x: auto;
+}
+
+.filter {
+  background: #E2E8F0;
+  color: #475569;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.filter.active {
+  background: #2563EB;
+  color: white;
+}
+
+.table-heading {
+  display: grid;
+  grid-template-columns: 1fr 1.2fr 1fr;
+  padding: 15px 8px 8px;
+  color: #64748B;
+  font-size: 10px;
+}
+
+.table-heading span:nth-child(2) {
+  text-align: right;
+}
+
+.table-heading span:nth-child(3) {
+  text-align: right;
+}
+
+.coin-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.coin-card {
+  display: grid;
+  grid-template-columns: 1fr 1.2fr 1fr;
+  align-items: center;
+  gap: 5px;
+  background: white;
+  padding: 13px 9px;
+  border-radius: 11px;
+  box-shadow: 0 2px 5px #00000006;
+}
+
+.coin-name {
+  font-size: 13px;
+  font-weight: bold;
+  overflow-wrap: anywhere;
+}
+
+.coin-code {
+  color: #94A3B8;
+  font-size: 10px;
+  margin-top: 4px;
+}
+
+.coin-price {
+  text-align: right;
+  font-size: 12px;
+  font-weight: bold;
+}
+
+.coin-change {
+  text-align: right;
+  font-size: 11px;
+  margin-top: 5px;
+}
+
+.coin-rsi {
+  text-align: right;
+  font-size: 12px;
+  font-weight: bold;
+}
+
+.signal {
+  display: inline-block;
+  margin-top: 5px;
+  font-size: 10px;
+  padding: 4px 7px;
+  border-radius: 5px;
+}
+
+.signal.buy {
+  background: #DCFCE7;
+  color: #15803D;
+}
+
+.signal.sell {
+  background: #FEE2E2;
+  color: #B91C1C;
+}
+
+.signal.wait {
+  background: #F1F5F9;
+  color: #64748B;
+}
+
+.favorite {
+  color: #EAB308;
+  background: none;
+  padding: 3px;
+  font-size: 17px;
+}
+
+.coin-title {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.positive {
+  color: #DC2626;
+}
+
+.negative {
+  color: #2563EB;
+}
+
+.settings-panel h2 {
+  font-size: 16px;
+  margin: 0 0 15px;
+}
+
+.settings-panel label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin: 12px 0;
+  font-size: 13px;
+}
+
+.settings-panel input {
+  width: 100px;
+  padding: 9px;
+  border: 1px solid #CBD5E1;
+  border-radius: 7px;
+  text-align: center;
+}
+
+.save-button {
+  width: 100%;
+  background: #172536;
+  color: white;
+  margin-top: 8px;
+}
+
+.help {
+  font-size: 11px;
+  color: #64748B;
+}
+
+.empty {
+  text-align: center;
+  padding: 35px 10px;
+  color: #94A3B8;
+  background: white;
+  border-radius: 10px;
+}
+
+footer {
+  text-align: center;
+  padding: 25px;
+  color: #94A3B8;
+  font-size: 10px;
+}
+
+@media (max-width: 360px) {
+  .coin-card {
+    grid-template-columns: .9fr 1.1fr .9fr;
+    padding: 11px 6px;
+  }
+
+  .coin-price,
+  .coin-rsi {
+    font-size: 11px;
+  }
+}

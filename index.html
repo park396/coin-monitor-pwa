@@ -1,0 +1,113 @@
+
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport"
+        content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#172536">
+  <meta name="description" content="업비트 KRW 코인 RSI 모니터링">
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="./icon.svg">
+  <link rel="stylesheet" href="./style.css">
+  <title>COIN MONITOR</title>
+</head>
+<body>
+  <header class="header">
+    <div>
+      <h1>COIN MONITOR</h1>
+      <small>UPBIT KRW MARKET</small>
+    </div>
+    <span id="connection" class="status offline">OFFLINE</span>
+  </header>
+
+  <main>
+    <section class="dashboard">
+      <div class="stat">
+        <small>전체 종목</small>
+        <strong id="totalCount">0</strong>
+      </div>
+      <div class="stat">
+        <small>매수 신호</small>
+        <strong id="buyCount" class="buy-text">0</strong>
+      </div>
+      <div class="stat">
+        <small>매도 신호</small>
+        <strong id="sellCount" class="sell-text">0</strong>
+      </div>
+    </section>
+
+    <section class="control-panel">
+      <div class="control-row">
+        <span id="scanStatus">조회 대기 중</span>
+        <button id="scanButton">조회 시작</button>
+      </div>
+      <div class="progress-track">
+        <div id="progressBar"></div>
+      </div>
+      <small id="lastUpdated">아직 조회하지 않았습니다.</small>
+    </section>
+
+    <section class="search-panel">
+      <input id="searchInput"
+             type="search"
+             placeholder="종목명 또는 코인 코드 검색">
+      <div class="filter-row">
+        <button class="filter active" data-filter="all">전체</button>
+        <button class="filter" data-filter="favorite">★ 관심</button>
+        <button class="filter" data-filter="buy">매수</button>
+        <button class="filter" data-filter="sell">매도</button>
+      </div>
+    </section>
+
+    <section class="table-heading">
+      <span>종목</span>
+      <span>현재가 / 등락률</span>
+      <span>RSI / 신호</span>
+    </section>
+
+    <section id="coinList" class="coin-list">
+      <div class="empty">조회 시작을 눌러주세요.</div>
+    </section>
+
+    <section class="settings-panel">
+      <h2>환경설정</h2>
+
+      <label>
+        RSI 기간
+        <input id="rsiPeriod" type="number" min="2" max="100">
+      </label>
+
+      <label>
+        매수 RSI 기준
+        <input id="buyLimit" type="number" min="1" max="49" step="0.1">
+      </label>
+
+      <label>
+        매도 RSI 기준
+        <input id="sellLimit" type="number" min="51" max="99" step="0.1">
+      </label>
+
+      <label>
+        자동 조회 간격 (초)
+        <input id="scanInterval" type="number" min="60" max="3600">
+      </label>
+
+      <button id="saveSettings" class="save-button">
+        설정 저장
+      </button>
+      <p class="help">
+        설정은 현재 휴대폰 브라우저에 저장됩니다.
+      </p>
+    </section>
+  </main>
+
+  <footer>
+    <p>COIN MONITOR V2.0</p>
+    <p>투자 판단을 위한 참고용 분석 도구입니다.</p>
+  </footer>
+
+  <script src="./app.js"></script>
+</body>
+</html>

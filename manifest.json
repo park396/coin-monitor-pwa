@@ -1,0 +1,22 @@
+
+{
+  "id": "./",
+  "name": "COIN MONITOR V2.0",
+  "short_name": "코인모니터",
+  "description": "업비트 코인 RSI 모니터링",
+  "lang": "ko-KR",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#F1F5F9",
+  "theme_color": "#172536",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

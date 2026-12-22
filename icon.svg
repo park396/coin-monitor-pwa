@@ -1,0 +1,25 @@
+
+<svg xmlns="http://www.w3.org/2000/svg"
+     viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="110" fill="#172536"/>
+  <path d="M90 350 L175 260 L245 300 L370 145"
+        fill="none"
+        stroke="#4ADE80"
+        stroke-width="28"
+        stroke-linecap="round"
+        stroke-linejoin="round"/>
+  <path d="M310 145 H370 V205"
+        fill="none"
+        stroke="#4ADE80"
+        stroke-width="28"
+        stroke-linecap="round"
+        stroke-linejoin="round"/>
+  <circle cx="175" cy="260" r="16" fill="#FFFFFF"/>
+  <circle cx="245" cy="300" r="16" fill="#FFFFFF"/>
+  <text x="256" y="430"
+        font-size="54"
+        text-anchor="middle"
+        fill="#FFFFFF"
+        font-family="Arial"
+        font-weight="bold">COIN</text>
+</svg>
