@@ -14,6 +14,7 @@ const REFRESH_INTERVAL = 12000;
 const CANDLE_REFRESH_INTERVAL = 60 * 60 * 1000;
 const REQUEST_INTERVAL = 1100;
 const BATCH_SIZE = 100;
+const ORIGIN_REQUEST_INTERVAL = 10500;
 
 let settings = loadSettings();
 let coins = loadCoins();
@@ -34,6 +35,10 @@ let requestQueue = Promise.resolve();
 
 let scanErrors = 0;
 let manualStop = false;
+
+let nextRequestAt = 0;
+let marketCache = null;
+let lastRemainingReq = null
 
 const $ = id => document.getElementById(id);
 
@@ -121,16 +126,20 @@ function sleep(ms, signal) {
 // API 요청 순서 관리
 // ==============================
 
-function reserveRequest(signal) {
+async function reserveRequest(signal) {
   const slot = requestQueue.then(async () => {
+
     while (true) {
       if (signal?.aborted) {
-        throw new DOMException("조회 중지", "AbortError");
+        throw new DOMException(
+          "조회 중지",
+          "AbortError"
+        );
       }
 
       const wait = Math.max(
         0,
-        REQUEST_INTERVAL - (Date.now() - lastRequest)
+        nextRequestAt - Date.now()
       );
 
       if (wait <= 0) break;
@@ -139,35 +148,45 @@ function reserveRequest(signal) {
     }
 
     if (signal?.aborted) {
-      throw new DOMException("조회 중지", "AbortError");
+      throw new DOMException(
+        "조회 중지",
+        "AbortError"
+      );
     }
 
-    lastRequest = Date.now();
+    nextRequestAt =
+      Date.now() + ORIGIN_REQUEST_INTERVAL;
   });
 
   requestQueue = slot.catch(() => {});
 
   return slot;
 }
-
 // ==============================
 // API 요청 및 재시도
 // ==============================
 
 async function apiGet(path, params = {}, signal) {
+
   const query = new URLSearchParams(params);
+
   const url = `${API}${path}?${query}`;
 
   const maxAttempts = 5;
 
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
+
     if (signal?.aborted) {
-      throw new DOMException("조회 중지", "AbortError");
+      throw new DOMException(
+        "조회 중지",
+        "AbortError"
+      );
     }
 
     await reserveRequest(signal);
 
     try {
+
       const response = await fetch(url, {
         signal,
         headers: {
@@ -175,44 +194,79 @@ async function apiGet(path, params = {}, signal) {
         }
       });
 
+      // 업비트 요청 잔여량 확인
+      const remaining = response.headers.get(
+        "Remaining-Req"
+      );
+
+      if (remaining) {
+        lastRemainingReq = remaining;
+        console.log("Upbit API:", remaining);
+      }
+
       if (response.status === 429) {
+
         if (attempt === maxAttempts - 1) {
           throw new Error("API 요청 제한 초과");
         }
 
         const retryWait = Math.min(
-          60000,
-          10000 * (attempt + 1)
+          120000,
+          30000 * (attempt + 1)
+        );
+
+        // 제한 시간 동안 다음 요청도 차단
+        nextRequestAt = Math.max(
+          nextRequestAt,
+          Date.now() + retryWait
         );
 
         $("scanStatus").textContent =
-          `429 요청 제한 · ${retryWait / 1000}초 대기`;
+          `429 발생 · ${retryWait / 1000}초 대기`;
 
         await sleep(retryWait, signal);
+
         continue;
       }
 
       if (response.status >= 500) {
+
         if (attempt === maxAttempts - 1) {
-          throw new Error(`서버 오류 ${response.status}`);
+          throw new Error(
+            `서버 오류 ${response.status}`
+          );
         }
 
-        await sleep(5000 * (attempt + 1), signal);
+        await sleep(
+          5000 * (attempt + 1),
+          signal
+        );
+
         continue;
       }
 
       if (!response.ok) {
-        throw new Error(`API 오류 ${response.status}`);
+        throw new Error(
+          `API 오류 ${response.status}`
+        );
       }
 
       return await response.json();
 
     } catch (error) {
-      if (error.name === "AbortError") throw error;
 
-      if (attempt === maxAttempts - 1) throw error;
+      if (error.name === "AbortError") {
+        throw error;
+      }
 
-      await sleep(3000 * (attempt + 1), signal);
+      if (attempt === maxAttempts - 1) {
+        throw error;
+      }
+
+      await sleep(
+        5000 * (attempt + 1),
+        signal
+      );
     }
   }
 
@@ -224,6 +278,11 @@ async function apiGet(path, params = {}, signal) {
 // ==============================
 
 async function getMarkets(signal) {
+
+  if (marketCache) {
+    return marketCache;
+  }
+
   const data = await apiGet(
     "/market/all",
     { isDetails: "false" },
@@ -234,11 +293,13 @@ async function getMarkets(signal) {
     throw new Error("마켓 응답 오류");
   }
 
-  return data.filter(item =>
-    item.market && item.market.startsWith("KRW-")
+  marketCache = data.filter(item =>
+    item.market &&
+    item.market.startsWith("KRW-")
   );
-}
 
+  return marketCache;
+}
 // ==============================
 // 100개씩 시세 조회
 // ==============================
