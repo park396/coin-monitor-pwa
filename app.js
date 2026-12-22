@@ -33,7 +33,7 @@ function reserveRequest(signal) {
 
     const wait = Math.max(
       0,
-      130 - (Date.now() - lastRequest)
+      350 - (Date.now() - lastRequest)
     );
 
     if (wait > 0) {
